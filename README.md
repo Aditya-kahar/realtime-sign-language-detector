@@ -1,60 +1,134 @@
 # Real-Time Sign Language Detection (A–Z)
 
-Real-time sign language alphabet detector built around your trained PyTorch `MyModel` CNN (`224×224` RGB cropped hand images, classes `A–Z`), **FastAPI WebSockets**, and **MediaPipe Hands** in the browser.
+A real-time sign language alphabet (`A–Z`) recognition web application powered by a custom PyTorch CNN (`MyModel`), **FastAPI WebSockets**, **MediaPipe Hands**, and optional **ONNX Runtime** CPU acceleration.
+
+---
+
+## Features
+
+- **In-Browser Hand Tracking & ROI Cropping**: Uses `@mediapipe/tasks-vision` (`HandLandmarker`) to detect hand landmarks, render a live skeleton overlay, and extract a padded square `224×224` crop sent to the model. Includes a **Center Box Fallback** mode for offline use.
+- **Low-Latency WebSocket Inference**: Streams cropped JPEG frames over `/ws/predict` with configurable target FPS (`5–20 FPS`).
+- **Temporal Smoothing & Hold-to-Type**: `PredictionSmoother` applies sliding-window majority voting and dwell-frame debouncing so steady signs append reliably to the text box, automatically resetting when the hand leaves the frame.
+- **Automatic ONNX Runtime Acceleration**: Uses `models/best.onnx` (`CPUExecutionProvider`) when available for lower CPU inference latency, or falls back to PyTorch (`models/best.pt`).
+- **Sentence Builder & Speech Output**: Edit detected text (`Space`, `Backspace`, `Clear`, `Copy`) and read it aloud using the browser's Web Speech API (`Speak`).
+- **Single-Image Testing**: Upload an image directly via **Test Image** (`POST /api/predict-image`) to verify predictions without a webcam.
+
+---
+
+## Tech Stack
+
+- **Model & Training**: PyTorch, Torchvision, NumPy, Pillow
+- **Inference Optimization**: ONNX, ONNX Runtime
+- **Backend**: FastAPI, Uvicorn (WebSockets + REST)
+- **Frontend**: Vanilla HTML/CSS/JavaScript, MediaPipe Tasks Vision, Web Speech API
+
+---
 
 ## Project Structure
 
 ```text
-sign-language-detector/
+sign-language-project/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py          # FastAPI server, static hosting, /api/health, /ws/predict
-│   ├── model.py         # Exact MyModel CNN, preprocessing, PyTorch & ONNX Runtime loader
-│   └── smoothing.py     # Sliding-window majority vote & hold-to-type debouncer
+│   ├── main.py            # FastAPI server, static hosting, REST & WebSocket endpoints
+│   ├── model.py           # MyModel CNN architecture, preprocessing, ONNX/PyTorch predictor
+│   └── smoothing.py       # Sliding-window majority vote & hold-to-type debouncer
 ├── models/
-│   └── .gitkeep         # Put your trained best.pt here
+│   ├── .gitkeep
+│   └── best.pt            # Trained PyTorch weights (add best.onnx via export_onnx.py)
 ├── static/
-│   ├── index.html       # Webcam UI, 224x224 crop preview, sentence builder & sliders
-│   ├── style.css        # Responsive dark UI
-│   └── app.js           # MediaPipe Hands ROI cropper, WebSocket client & Web Speech TTS
-├── export_onnx.py       # Optional: export models/best.pt -> models/best.onnx for faster CPU inference
-├── requirements.txt
+│   ├── index.html         # Webcam UI, 224×224 crop preview, sentence builder & sliders
+│   ├── style.css          # Responsive dark UI styling
+│   └── app.js             # MediaPipe HandLandmarker cropper, WebSocket client & TTS
+├── cnn_worflow.ipynb      # Model training & evaluation notebook
+├── export_onnx.py         # Export models/best.pt -> models/best.onnx (ONNX opset 17)
+├── requirements.txt       # Python dependencies
 └── README.md
 ```
 
-## Setup & Run (Windows / PowerShell)
+---
 
-1. **Copy your trained weights** (`best.pt` saved from your notebook) into:
-   ```text
-   models/best.pt
-   ```
+## Model & Training Summary
 
-2. **Create a virtual environment and install dependencies:**
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
+The classifier (`MyModel` in `app/model.py`) is a custom CNN trained on `224×224` RGB images across 26 classes (`a–z`):
 
-3. **(Optional, recommended for Intel i5 12th Gen CPU) Export to ONNX:**
-   ```powershell
-   python export_onnx.py
-   ```
-   When `models/best.onnx` exists, the server automatically uses **ONNX Runtime** (`CPUExecutionProvider`) instead of PyTorch for noticeably lower inference latency.
+- **Architecture**: 7 convolutional blocks (`Conv2d` / `LazyConv2d` / `Conv2dNormActivation` with `BatchNorm2d`, `ReLU`, and `MaxPool2d`), followed by `AdaptiveAvgPool2d((3, 3))`, `Flatten`, `Linear(4608, 256)`, `ReLU`, `Dropout(0.4)`, and `Linear(256, 26)`.
+- **Normalization**: `mean = [0.5063, 0.3159, 0.3034]`, `std = [0.1986, 0.2251, 0.2047]`.
+- **Training Configuration** (`cnn_worflow.ipynb`):
+  - Stratified 80/20 train/validation split (`random_state=42`)
+  - Optimizer: `Adam` (`lr = 1e-4`), batch size `32`, `20` epochs
+  - Augmentations: `RandomResizedCrop`, `RandomRotation(10)`, `ColorJitter`, `RandomErasing(p=0.15)`
+  - Best validation accuracy: **98.89%** (validation loss `0.0452` at epoch 15; `0.0396` at epoch 20)
 
-4. **Start the FastAPI server:**
-   ```powershell
-   uvicorn app.main:app --host 127.0.0.1 --port 8000
-   ```
+---
 
-5. **Open in your browser:**
-   Visit `http://127.0.0.1:8000` and click **Start Camera**.
+## Getting Started
 
-## Tips for Best Live Accuracy
-- **Mirror CNN Crop toggle:** Your training pipeline did not include `RandomHorizontalFlip`. If your webcam signs appear horizontally flipped compared to your training dataset, toggle **Mirror CNN Crop** on/off and watch the **CNN Input (224×224)** preview.
-- **Crop Padding slider:** Adjusts how tight the square MediaPipe crop is around your hand (default `22%`). Match how tightly cropped your training photos were.
-- **Hold Frames & Confidence Min:** Prevent flickering and control how long you hold a sign steady before it appends to the text box.
+### 1. Prerequisites
 
+- Python 3.10+
+- A webcam (or static test images)
+- Trained model weights at `models/best.pt` (generated by `cnn_worflow.ipynb`)
 
+### 2. Create a Virtual Environment & Install Dependencies
 
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**macOS / Linux:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 3. Place Trained Weights
+
+Ensure your trained checkpoint is located at:
+
+```text
+models/best.pt
+```
+
+### 4. (Optional) Export to ONNX for Faster CPU Inference
+
+```bash
+python export_onnx.py
+```
+
+This creates `models/best.onnx`. When present, the server automatically prioritizes **ONNX Runtime** (`CPUExecutionProvider`) over PyTorch.
+
+### 5. Run the Server
+
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser and click **Start Camera**.
+
+---
+
+## Pipeline Controls & Accuracy Tips
+
+- **Mirror Display / Mirror CNN Crop**: Toggle **Mirror Display** for natural selfie previewing. Because training did not include horizontal flips, toggle **Mirror CNN Crop** if your hand orientation appears flipped relative to your training data and verify using the **CNN Input (224×224)** preview.
+- **Crop Padding (`15%–100%`, default `55%`)**: Adjusts padding around the MediaPipe hand bounding box to match how tightly framed your training images are.
+- **Confidence Min (`50%–95%`, default `75%`)**: Minimum confidence required for a frame prediction to count toward smoothing.
+- **Hold Frames (`3–20`, default `8`)**: Number of consecutive smoothed frames required before committing a letter to the text box.
+- **Target FPS (`5–20`, default `12`)**: Maximum frame rate streamed over the WebSocket.
+- **Center Box Fallback**: Uses a fixed centered bounding box if MediaPipe cannot be loaded from the CDN.
+
+---
+
+## API Reference
+
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/` | `GET` | Serves the web interface (`static/index.html`) |
+| `/api/health` | `GET` | Returns model readiness, active backend (`onnx`, `pytorch`, or `none`), and class labels (`A–Z`) |
+| `/api/predict-image` | `POST` | Runs single-image inference on raw image bytes and returns top-3 predictions and latency |
+| `/api/collect/{letter}` | `POST` | Saves raw JPEG bytes for a given letter (`a–z`) under `data/own/{letter}/` |
+| `/ws/predict` | `WS` | Accepts binary JPEG frames for live prediction and JSON control messages (`config`, `no_hand`, `reset`) |
