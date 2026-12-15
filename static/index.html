@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real-Time Sign Language Detector</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo-dot" id="statusDot"></span>
+        <div>
+          <h1>Sign Language Live</h1>
+          <p class="subtitle">A–Z Real-Time EfficientNet-B0 + MediaPipe Hand Cropper</p>
+        </div>
+      </div>
+
+      <div class="status-pills">
+        <span class="pill" id="wsStatus">WS: Disconnected</span>
+        <span class="pill" id="backendStatus">Model: Checking…</span>
+        <span class="pill" id="latencyStatus">Latency: -- ms</span>
+      </div>
+    </header>
+
+    <div class="alert-banner hidden" id="alertBanner"></div>
+
+    <main class="main-grid">
+      <!-- Left: Camera & Overlay -->
+      <section class="card camera-card">
+        <div class="video-stage" id="videoStage">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="overlayCanvas"></canvas>
+          <div class="stage-badge" id="handBadge">Camera Off</div>
+        </div>
+
+        <div class="camera-actions">
+          <button class="btn btn-primary" id="toggleCameraBtn">Start Camera</button>
+          <button class="btn btn-secondary" id="testImageBtn" title="Test a single image file from your dataset">Test Image</button>
+          <input type="file" id="testImageInput" accept="image/*" hidden />
+          <label class="toggle-chip">
+            <input type="checkbox" id="mirrorPreview" checked />
+            <span>Mirror Display</span>
+          </label>
+          <label class="toggle-chip" title="Enable if your training images were horizontally mirrored">
+            <input type="checkbox" id="mirrorCrop" />
+            <span>Mirror Model Crop</span>
+          </label>
+          <label class="toggle-chip" title="Fallback if MediaPipe fails to load offline">
+            <input type="checkbox" id="manualBoxMode" />
+            <span>Center Box Fallback</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Right: Live Prediction, Sentence Builder & Settings -->
+      <section class="side-column">
+        <div class="card prediction-card">
+          <div class="pred-header">
+            <div>
+              <span class="label-caption">Detected Sign</span>
+              <div class="big-letter" id="predictedLetter">—</div>
+            </div>
+            <div class="crop-preview-wrap">
+              <span class="label-caption">Model Input (224×224)</span>
+              <canvas id="cropCanvas" width="224" height="224"></canvas>
+            </div>
+          </div>
+
+          <div class="meter-group">
+            <div class="meter-row">
+              <span>Confidence</span>
+              <span id="confidenceText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="confidenceBar"></div>
+            </div>
+          </div>
+
+          <div class="meter-group">
+            <div class="meter-row">
+              <span>Hold-to-Type Progress</span>
+              <span id="dwellText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill accent" id="dwellBar"></div>
+            </div>
+          </div>
+
+          <div class="top3-list" id="top3List">
+            <span class="top3-empty">Waiting for hand detection…</span>
+          </div>
+        </div>
+
+        <div class="card sentence-card">
+          <div class="card-title-row">
+            <span class="label-caption">Detected Text</span>
+            <span class="hint-text">Hold a sign steady to append</span>
+          </div>
+          <textarea
+            id="sentenceBox"
+            rows="3"
+            placeholder="Your detected letters and words will appear here…"
+          ></textarea>
+          <div class="sentence-actions">
+            <button class="btn btn-secondary" id="spaceBtn">Space</button>
+            <button class="btn btn-secondary" id="backspaceBtn">Backspace</button>
+            <button class="btn btn-secondary" id="clearBtn">Clear</button>
+            <button class="btn btn-secondary" id="copyBtn">Copy</button>
+            <button class="btn btn-accent" id="speakBtn">Speak</button>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <span class="label-caption">Pipeline Tuning</span>
+          <div class="slider-grid">
+            <label class="slider-row">
+              <span>Crop Padding: <strong id="padValue">55%</strong></span>
+              <input type="range" id="padSlider" min="15" max="100" value="55" />
+            </label>
+            <label class="slider-row">
+              <span>Confidence Min: <strong id="confValue">75%</strong></span>
+              <input type="range" id="confSlider" min="50" max="95" value="75" />
+            </label>
+            <label class="slider-row">
+              <span>Hold Frames: <strong id="dwellValue">8</strong></span>
+              <input type="range" id="dwellSlider" min="3" max="20" value="8" />
+            </label>
+            <label class="slider-row">
+              <span>Target FPS: <strong id="fpsValue">12</strong></span>
+              <input type="range" id="fpsSlider" min="5" max="20" value="12" />
+            </label>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
